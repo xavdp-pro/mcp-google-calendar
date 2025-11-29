@@ -550,7 +550,29 @@ async def update_calendar_event(
                 except:
                     parsed_start = None
             if parsed_start:
+                # Always specify timezone explicitly to avoid confusion
+                # If date has timezone, use it; otherwise default to Europe/Paris
+                if not parsed_start.tzinfo:
+                    # No timezone in date, use existing event timezone or default to Europe/Paris
+                    tz_name = event.get('start', {}).get('timeZone', 'Europe/Paris')
+                    # Localize the naive datetime to the timezone
+                    import pytz
+                    tz = pytz.timezone(tz_name)
+                    parsed_start = tz.localize(parsed_start)
+                
+                # Extract timezone name from the datetime
+                if hasattr(parsed_start.tzinfo, 'zone'):
+                    tz_name = parsed_start.tzinfo.zone
+                else:
+                    # Fallback: determine timezone from offset
+                    offset_hours = parsed_start.utcoffset().total_seconds() / 3600
+                    if offset_hours == 1:
+                        tz_name = 'Europe/Paris'
+                    else:
+                        tz_name = event.get('start', {}).get('timeZone', 'Europe/Paris')
+                
                 event['start']['dateTime'] = parsed_start.isoformat()
+                event['start']['timeZone'] = tz_name
         
         if end_time:
             if parse_natural_language_date:
@@ -562,7 +584,29 @@ async def update_calendar_event(
                 except:
                     parsed_end = None
             if parsed_end:
+                # Always specify timezone explicitly to avoid confusion
+                # If date has timezone, use it; otherwise default to Europe/Paris
+                if not parsed_end.tzinfo:
+                    # No timezone in date, use existing event timezone or default to Europe/Paris
+                    tz_name = event.get('end', {}).get('timeZone', 'Europe/Paris')
+                    # Localize the naive datetime to the timezone
+                    import pytz
+                    tz = pytz.timezone(tz_name)
+                    parsed_end = tz.localize(parsed_end)
+                
+                # Extract timezone name from the datetime
+                if hasattr(parsed_end.tzinfo, 'zone'):
+                    tz_name = parsed_end.tzinfo.zone
+                else:
+                    # Fallback: determine timezone from offset
+                    offset_hours = parsed_end.utcoffset().total_seconds() / 3600
+                    if offset_hours == 1:
+                        tz_name = 'Europe/Paris'
+                    else:
+                        tz_name = event.get('end', {}).get('timeZone', 'Europe/Paris')
+                
                 event['end']['dateTime'] = parsed_end.isoformat()
+                event['end']['timeZone'] = tz_name
         
         # Update event
         updated_event = service.events().update(
