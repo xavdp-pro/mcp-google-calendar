@@ -13,7 +13,7 @@ from dateutil.relativedelta import relativedelta
 logger = logging.getLogger(__name__)
 
 
-def parse_natural_language_date(date_str: str, reference_date: Optional[datetime] = None) -> Optional[datetime]:
+def parse_natural_language_date(date_str: str, reference_date: Optional[datetime] = None, default_timezone: str = "Europe/Paris") -> Optional[datetime]:
     """
     Parse natural language date strings into datetime objects.
     
@@ -22,16 +22,30 @@ def parse_natural_language_date(date_str: str, reference_date: Optional[datetime
         - "lundi prochain" -> next Monday
         - "dans 2 semaines" -> 2 weeks from now
         - "2024-12-25 10:00" -> specific date/time
+        - "ce soir à 20h" -> tonight at 8 PM (or tomorrow if already past)
+        - "minuit ce soir" -> midnight tonight (tomorrow 00:00 if evening, today 00:00 if morning)
     
     Args:
         date_str: Natural language date string
-        reference_date: Reference date for relative dates (default: now)
+        reference_date: Reference date for relative dates (default: now in default_timezone)
+        default_timezone: Default timezone for parsing (default: Europe/Paris)
     
     Returns:
         Parsed datetime or None if parsing fails
     """
     if reference_date is None:
-        reference_date = datetime.now(pytz.UTC)
+        # Use current time in the specified timezone for accurate parsing
+        tz = pytz.timezone(default_timezone)
+        reference_date = datetime.now(tz)
+    else:
+        # Ensure reference_date has timezone info
+        if reference_date.tzinfo is None:
+            tz = pytz.timezone(default_timezone)
+            reference_date = tz.localize(reference_date)
+        else:
+            # Convert to default_timezone for consistency
+            tz = pytz.timezone(default_timezone)
+            reference_date = reference_date.astimezone(tz)
     
     date_str_lower = date_str.lower().strip()
     
@@ -45,6 +59,52 @@ def parse_natural_language_date(date_str: str, reference_date: Optional[datetime
     # Handle French natural language
     now = reference_date
     today = now.date()
+    current_hour = now.hour
+    
+    # Handle "ce soir" / "tonight" / "minuit ce soir"
+    if "ce soir" in date_str_lower or "tonight" in date_str_lower:
+        # Extract time from string
+        time_match = _extract_time(date_str_lower)
+        
+        # If "minuit ce soir" or "00h00 ce soir" or "00:00 ce soir"
+        if time_match and time_match[0] == 0 and time_match[1] == 0:
+            # "Minuit ce soir" means the next midnight
+            # If we're in the evening (after 18:00), it means tomorrow 00:00
+            # If we're in the morning/day (before 18:00), it means today 00:00 (already passed, so tomorrow)
+            # But actually, "minuit ce soir" always means the next midnight coming up
+            # So if it's evening, it's tomorrow 00:00. If it's morning, it's also tomorrow 00:00 (since today 00:00 already passed)
+            target_date = today + timedelta(days=1) if current_hour >= 12 else today + timedelta(days=1)
+            result = datetime.combine(target_date, datetime.min.time().replace(hour=0, minute=0))
+            return tz.localize(result)
+        elif time_match:
+            # Specific time "ce soir" (e.g., "20h ce soir")
+            hour, minute = time_match
+            # If the time requested is earlier than current time, it's tomorrow
+            # If the time requested is later or equal, it's today (but if evening, it might be tomorrow if time already passed today)
+            if hour < current_hour or (hour == current_hour and minute <= now.minute):
+                # Time has passed today, so it's tomorrow
+                target_date = today + timedelta(days=1)
+            else:
+                # Time is still today
+                target_date = today
+            result = datetime.combine(target_date, datetime.min.time().replace(hour=hour, minute=minute))
+            return tz.localize(result)
+        else:
+            # "Ce soir" without specific time - default to 20:00
+            # If it's already past 20:00 today, it's tomorrow 20:00
+            if current_hour >= 20:
+                target_date = today + timedelta(days=1)
+            else:
+                target_date = today
+            result = datetime.combine(target_date, datetime.min.time().replace(hour=20, minute=0))
+            return tz.localize(result)
+    
+    # Handle "minuit" alone (without "ce soir") - means the next midnight
+    if "minuit" in date_str_lower and "ce soir" not in date_str_lower:
+        # Check if there's a date context, otherwise it's the next midnight
+        target_date = today + timedelta(days=1) if current_hour >= 12 else today + timedelta(days=1)
+        result = datetime.combine(target_date, datetime.min.time().replace(hour=0, minute=0))
+        return tz.localize(result)
     
     # Tomorrow
     if "demain" in date_str_lower:

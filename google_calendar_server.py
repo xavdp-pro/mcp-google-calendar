@@ -359,9 +359,10 @@ async def create_calendar_event(
     
     try:
         # Parse start and end times
+        # Use current system time with the specified timezone for accurate parsing
         if parse_natural_language_date:
-            parsed_start = parse_natural_language_date(start_time)
-            parsed_end = parse_natural_language_date(end_time)
+            parsed_start = parse_natural_language_date(start_time, default_timezone=timezone)
+            parsed_end = parse_natural_language_date(end_time, default_timezone=timezone)
         else:
             # Fallback to direct parsing
             try:
@@ -541,8 +542,10 @@ async def update_calendar_event(
             event['attendees'] = [{'email': email} for email in attendees]
         
         if start_time:
+            # Get timezone from existing event or default
+            tz_name = event.get('start', {}).get('timeZone', 'Europe/Paris')
             if parse_natural_language_date:
-                parsed_start = parse_natural_language_date(start_time)
+                parsed_start = parse_natural_language_date(start_time, default_timezone=tz_name)
             else:
                 try:
                     from dateutil import parser as date_parser
@@ -575,8 +578,10 @@ async def update_calendar_event(
                 event['start']['timeZone'] = tz_name
         
         if end_time:
+            # Get timezone from existing event or default
+            tz_name = event.get('end', {}).get('timeZone', 'Europe/Paris')
             if parse_natural_language_date:
-                parsed_end = parse_natural_language_date(end_time)
+                parsed_end = parse_natural_language_date(end_time, default_timezone=tz_name)
             else:
                 try:
                     from dateutil import parser as date_parser
